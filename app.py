@@ -501,8 +501,8 @@ def display_recommendations(symbol):
         prev_price = current_data['Close'].iloc[-2] if len(current_data) > 1 else current_price
         price_change = (current_price - prev_price) / prev_price
         
-        # Mock state for demonstration (in real implementation, this would use the environment)
-        state = np.array([price_change, 0.0, 0.5])  # price_change, sentiment, position
+        # Mock state for demonstration (4 features: price_change, sentiment, position, portfolio_value_norm)
+        state = np.array([price_change, 0.0, 0.0, 1.0])  # price_change, sentiment, position, portfolio_value_norm
         
         # Get action from agent
         action = agent.predict(state)
