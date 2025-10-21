@@ -15,19 +15,20 @@ class DQNAgent:
         self.learning_rate = learning_rate
         
         # Q-learning parameters
-        self.gamma = 0.95  # Discount factor
+        self.gamma = 0.99  # Discount factor (higher for long-term rewards)
         self.epsilon = 1.0  # Exploration rate
-        self.epsilon_min = 0.01
-        self.epsilon_decay = 0.995
+        self.epsilon_min = 0.05  # Higher minimum exploration
+        self.epsilon_decay = 0.999  # Slower decay for more exploration
         
-        # Neural network weights (simple 2-layer network)
-        self.hidden_size = 64
+        # Neural network weights (enhanced 3-layer network)
+        self.hidden_size = 128
+        self.hidden_size2 = 64
         self.initialize_weights()
         
         # Experience replay
         self.memory = []
-        self.memory_size = 2000
-        self.batch_size = 32
+        self.memory_size = 5000  # Larger memory for better learning
+        self.batch_size = 64  # Larger batch size
     
     def initialize_weights(self):
         """Initialize neural network weights"""
@@ -36,12 +37,16 @@ class DQNAgent:
         self.b1 = np.zeros((1, self.hidden_size))
         
         # Layer 2
-        self.W2 = np.random.randn(self.hidden_size, self.hidden_size) * 0.01
-        self.b2 = np.zeros((1, self.hidden_size))
+        self.W2 = np.random.randn(self.hidden_size, self.hidden_size2) * 0.01
+        self.b2 = np.zeros((1, self.hidden_size2))
+        
+        # Layer 3
+        self.W3 = np.random.randn(self.hidden_size2, self.hidden_size2) * 0.01
+        self.b3 = np.zeros((1, self.hidden_size2))
         
         # Output layer
-        self.W3 = np.random.randn(self.hidden_size, self.action_size) * 0.01
-        self.b3 = np.zeros((1, self.action_size))
+        self.W4 = np.random.randn(self.hidden_size2, self.action_size) * 0.01
+        self.b4 = np.zeros((1, self.action_size))
     
     def relu(self, x):
         """ReLU activation function"""
@@ -61,10 +66,14 @@ class DQNAgent:
         z2 = np.dot(a1, self.W2) + self.b2
         a2 = self.relu(z2)
         
-        # Output layer
-        q_values = np.dot(a2, self.W3) + self.b3
+        # Layer 3
+        z3 = np.dot(a2, self.W3) + self.b3
+        a3 = self.relu(z3)
         
-        return q_values, (state, a1, a2)
+        # Output layer
+        q_values = np.dot(a3, self.W4) + self.b4
+        
+        return q_values, (state, a1, a2, a3)
     
     def predict(self, state, deterministic=True):
         """Predict action from state"""
@@ -94,7 +103,7 @@ class DQNAgent:
         
         for state, action, reward, next_state, done in batch:
             # Current Q-value
-            q_values, (s, a1, a2) = self.forward(state)
+            q_values, (s, a1, a2, a3) = self.forward(state)
             target = q_values.copy()
             
             if done:
@@ -112,11 +121,18 @@ class DQNAgent:
             dq = 2 * (q_values - target) / self.batch_size
             
             # Update output layer
-            dW3 = np.dot(a2.T, dq)
-            db3 = np.sum(dq, axis=0, keepdims=True)
+            dW4 = np.dot(a3.T, dq)
+            db4 = np.sum(dq, axis=0, keepdims=True)
+            
+            # Hidden layer 3 gradient
+            da3 = np.dot(dq, self.W4.T)
+            da3[a3 <= 0] = 0  # ReLU derivative
+            
+            dW3 = np.dot(a2.T, da3)
+            db3 = np.sum(da3, axis=0, keepdims=True)
             
             # Hidden layer 2 gradient
-            da2 = np.dot(dq, self.W3.T)
+            da2 = np.dot(da3, self.W3.T)
             da2[a2 <= 0] = 0  # ReLU derivative
             
             dW2 = np.dot(a1.T, da2)
@@ -130,6 +146,8 @@ class DQNAgent:
             db1 = np.sum(da1, axis=0, keepdims=True)
             
             # Update weights
+            self.W4 -= self.learning_rate * dW4
+            self.b4 -= self.learning_rate * db4
             self.W3 -= self.learning_rate * dW3
             self.b3 -= self.learning_rate * db3
             self.W2 -= self.learning_rate * dW2
@@ -183,9 +201,16 @@ class TradingAgent:
                 next_state, reward, done, truncated, info = self.env.step(action)
                 done = done or truncated
                 
-                # Calculate reward based on portfolio change
+                # Enhanced reward calculation
                 portfolio_reward = (info['portfolio_value'] - self.env.initial_balance) / self.env.initial_balance
-                total_reward = reward + portfolio_reward
+                
+                # Add trading frequency bonus to encourage more trading
+                trading_bonus = 0.001 if action != 1 else 0  # Small bonus for trading vs holding
+                
+                # Add risk-adjusted reward
+                risk_adjustment = 1.0 + (self.env.risk_tolerance * 0.1)
+                
+                total_reward = (reward + portfolio_reward + trading_bonus) * risk_adjustment
                 
                 # Store experience
                 self.agent.remember(state, action, total_reward, next_state, done)

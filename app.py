@@ -41,11 +41,141 @@ def main():
         st.header("Configuration")
         
         # Stock selection
-        symbol = st.selectbox(
-            "Select Stock Symbol",
-            ["AAPL", "GOOGL", "MSFT", "TSLA", "AMZN", "NVDA", "META", "NFLX"],
+        data_fetcher = DataFetcher()
+        
+        # Get available stocks
+        if 'available_stocks' not in st.session_state:
+            with st.spinner("Loading S&P 500 stocks..."):
+                st.session_state.available_stocks = data_fetcher.get_sp500_list()
+        
+        # Add popular stocks at the top for easy access
+        popular_stocks = ["AAPL", "GOOGL", "MSFT", "TSLA", "AMZN", "NVDA", "META", "NFLX"]
+        all_stocks = popular_stocks + [stock for stock in st.session_state.available_stocks if stock not in popular_stocks]
+        
+        # Stock selection options
+        stock_selection_method = st.radio(
+            "Choose Stock Selection Method:",
+            ["Select from S&P 500", "Select from Indian Stocks", "Enter Custom Symbol"],
             index=0
         )
+        
+        if stock_selection_method == "Select from S&P 500":
+            # Add search functionality
+            search_term = st.text_input(
+                "🔍 Search stocks:",
+                placeholder="Type to filter stocks...",
+                help="Type part of a stock symbol or company name to filter the list"
+            ).upper()
+            
+            # Filter stocks based on search
+            if search_term:
+                filtered_stocks = [stock for stock in all_stocks if search_term in stock]
+                if not filtered_stocks:
+                    st.warning(f"No stocks found matching '{search_term}'")
+                    filtered_stocks = all_stocks[:10]  # Show first 10 as fallback
+            else:
+                filtered_stocks = all_stocks
+            
+            symbol = st.selectbox(
+                "Select Stock Symbol",
+                filtered_stocks,
+                index=0,
+                help="Popular stocks are shown first, followed by all S&P 500 companies"
+            )
+        
+        elif stock_selection_method == "Select from Indian Stocks":
+            # Get Indian stocks
+            if 'indian_stocks' not in st.session_state:
+                with st.spinner("Loading Indian stocks..."):
+                    st.session_state.indian_stocks = data_fetcher.get_all_indian_stocks()
+                    st.session_state.indian_indices = data_fetcher.get_indian_indices()
+            
+            # Popular Indian stocks at the top
+            popular_indian_stocks = ["RELIANCE.NS", "TCS.NS", "HDFCBANK.NS", "INFY.NS", "HINDUNILVR.NS", "ICICIBANK.NS"]
+            all_indian_stocks = popular_indian_stocks + [stock for stock in st.session_state.indian_stocks if stock not in popular_indian_stocks]
+            
+            # Index selection
+            selected_index = st.selectbox(
+                "Select Index (Optional):",
+                ["All Indian Stocks"] + list(st.session_state.indian_indices.keys()),
+                help="Filter by specific Indian indices"
+            )
+            
+            # Filter stocks by selected index
+            if selected_index == "All Indian Stocks":
+                stocks_to_show = all_indian_stocks
+            else:
+                stocks_to_show = st.session_state.indian_indices[selected_index]
+            
+            # Add search functionality for Indian stocks
+            search_term_indian = st.text_input(
+                "🔍 Search Indian stocks:",
+                placeholder="Type to filter stocks...",
+                help="Type part of a stock symbol to filter the list"
+            ).upper()
+            
+            # Filter stocks based on search
+            if search_term_indian:
+                filtered_indian_stocks = [stock for stock in stocks_to_show if search_term_indian in stock]
+                if not filtered_indian_stocks:
+                    st.warning(f"No stocks found matching '{search_term_indian}'")
+                    filtered_indian_stocks = stocks_to_show[:10]  # Show first 10 as fallback
+            else:
+                filtered_indian_stocks = stocks_to_show
+            
+            symbol = st.selectbox(
+                "Select Indian Stock Symbol",
+                filtered_indian_stocks,
+                index=0,
+                help="Popular Indian stocks are shown first, followed by index-specific stocks"
+            )
+            
+            # Show stock info
+            if symbol:
+                # Remove .NS suffix for display
+                display_name = symbol.replace('.NS', '')
+                st.info(f"🇮🇳 Selected: **{display_name}** (Indian Stock)")
+        else:
+            # Custom symbol input
+            st.markdown("**Enter any stock symbol:**")
+            
+            # Market selection for custom input
+            market_type = st.radio(
+                "Market:",
+                ["US Market", "Indian Market"],
+                horizontal=True,
+                help="Select the market for your custom symbol"
+            )
+            
+            if market_type == "US Market":
+                placeholder = "e.g., AAPL, GOOGL, TSLA"
+                default_value = "AAPL"
+            else:
+                placeholder = "e.g., RELIANCE, TCS, HDFCBANK (add .NS for Yahoo Finance)"
+                default_value = "RELIANCE.NS"
+            
+            custom_symbol = st.text_input(
+                "Enter Stock Symbol",
+                value=default_value,
+                placeholder=placeholder,
+                help="Enter any valid stock symbol (will be validated)"
+            ).upper()
+            
+            if custom_symbol:
+                # For Indian stocks, ensure .NS suffix if not present
+                if market_type == "Indian Market" and not custom_symbol.endswith('.NS'):
+                    custom_symbol = custom_symbol + '.NS'
+                
+                # Validate the symbol
+                if data_fetcher.validate_symbol(custom_symbol):
+                    symbol = custom_symbol
+                    market_flag = "🇮🇳" if market_type == "Indian Market" else "🇺🇸"
+                    st.success(f"✅ {market_flag} {custom_symbol} is valid and has data available")
+                else:
+                    st.error(f"❌ {custom_symbol} is not valid or has no data available")
+                    symbol = default_value  # Fallback to default
+            else:
+                symbol = default_value
         
         # Data period
         period = st.selectbox(
@@ -496,13 +626,53 @@ def display_recommendations(symbol):
         # Get agent's recommendation
         agent = st.session_state.trained_agent
         
-        # Prepare current state (simplified)
+        # Prepare current state with 8 features (matching the enhanced environment)
         current_price = current_data['Close'].iloc[-1]
         prev_price = current_data['Close'].iloc[-2] if len(current_data) > 1 else current_price
         price_change = (current_price - prev_price) / prev_price
         
-        # Mock state for demonstration (4 features: price_change, sentiment, position, portfolio_value_norm)
-        state = np.array([price_change, 0.0, 0.0, 1.0])  # price_change, sentiment, position, portfolio_value_norm
+        # Calculate additional features for the 8-feature state
+        # 1. Price momentum (5-day average)
+        if len(current_data) >= 5:
+            recent_prices = current_data['Close'].tail(5)
+            price_momentum = (current_price - recent_prices.iloc[0]) / recent_prices.iloc[0]
+        else:
+            price_momentum = 0.0
+        
+        # 2. Volatility (recent price changes)
+        if len(current_data) >= 3:
+            recent_changes = current_data['Close'].pct_change().tail(3)
+            volatility = recent_changes.std() if len(recent_changes) > 1 else 0.0
+        else:
+            volatility = 0.0
+        
+        # 3. Price position in recent range
+        if len(current_data) >= 10:
+            recent_prices = current_data['Close'].tail(10)
+            recent_high = recent_prices.max()
+            recent_low = recent_prices.min()
+            if recent_high != recent_low:
+                price_position = (current_price - recent_low) / (recent_high - recent_low)
+            else:
+                price_position = 0.5
+        else:
+            price_position = 0.5
+        
+        # 4. Profit ratio (assuming no current position for recommendations)
+        profit_ratio = 0.0
+        
+        # Create 8-feature state: [price_change, sentiment, position, portfolio_value_norm, 
+        #                          price_momentum, volatility, price_position, profit_ratio]
+        state = np.array([
+            np.clip(price_change, -1.0, 1.0),           # Current price change
+            0.0,                                        # Sentiment (not available in recommendations)
+            0.0,                                        # Position (neutral for recommendations)
+            1.0,                                        # Portfolio value (normalized to 1.0)
+            np.clip(price_momentum, -1.0, 1.0),         # Price momentum
+            np.clip(volatility, 0.0, 1.0),             # Volatility
+            np.clip(price_position, 0.0, 1.0),         # Price position in range
+            np.clip(profit_ratio, -1.0, 1.0)           # Profit/loss ratio
+        ], dtype=np.float32)
         
         # Get action from agent
         action = agent.predict(state)
@@ -537,7 +707,9 @@ def display_recommendations(symbol):
         with col1:
             st.write("**Market Factors:**")
             st.write(f"• Current price trend: {'📈 Upward' if price_change > 0 else '📉 Downward' if price_change < 0 else '➖ Sideways'}")
-            st.write(f"• Price volatility: {abs(price_change):.2%}")
+            st.write(f"• Price momentum: {'📈 Strong' if price_momentum > 0.02 else '📉 Weak' if price_momentum < -0.02 else '➖ Neutral'}")
+            st.write(f"• Volatility: {'🔥 High' if volatility > 0.02 else '📊 Low' if volatility < 0.01 else '📈 Medium'}")
+            st.write(f"• Price position: {'🔝 Near High' if price_position > 0.8 else '🔻 Near Low' if price_position < 0.2 else '📊 Mid Range'}")
             st.write(f"• Trading volume: {current_data['Volume'].iloc[-1]:,.0f}")
         
         with col2:

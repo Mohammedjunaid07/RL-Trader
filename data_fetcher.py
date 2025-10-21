@@ -289,6 +289,99 @@ class DataFetcher:
             # Return a default list of popular stocks
             return ['AAPL', 'GOOGL', 'MSFT', 'AMZN', 'TSLA', 'META', 'NVDA', 'NFLX', 'ORCL', 'CRM']
     
+    def get_nifty50_list(self) -> List[str]:
+        """
+        Get list of NIFTY 50 stocks
+        
+        Returns:
+            List of NIFTY 50 stock symbols with .NS suffix for Yahoo Finance
+        """
+        try:
+            # NIFTY 50 stocks (as of 2024)
+            nifty50_stocks = [
+                "RELIANCE.NS", "TCS.NS", "HDFCBANK.NS", "INFY.NS", "HINDUNILVR.NS",
+                "ICICIBANK.NS", "KOTAKBANK.NS", "HDFC.NS", "ITC.NS", "SBIN.NS",
+                "BHARTIARTL.NS", "ASIANPAINT.NS", "AXISBANK.NS", "MARUTI.NS", "LT.NS",
+                "SUNPHARMA.NS", "NESTLEIND.NS", "ULTRACEMCO.NS", "WIPRO.NS", "ONGC.NS",
+                "POWERGRID.NS", "NTPC.NS", "TITAN.NS", "COALINDIA.NS", "JSWSTEEL.NS",
+                "TECHM.NS", "TATAMOTORS.NS", "BAJFINANCE.NS", "DRREDDY.NS", "HCLTECH.NS",
+                "INDUSINDBK.NS", "GRASIM.NS", "BAJAJFINSV.NS", "EICHERMOT.NS", "APOLLOHOSP.NS",
+                "TATASTEEL.NS", "BRITANNIA.NS", "CIPLA.NS", "HEROMOTOCO.NS", "DIVISLAB.NS",
+                "ADANIPORTS.NS", "ADANIENT.NS", "UPL.NS", "BPCL.NS", "HINDALCO.NS",
+                "TATACONSUM.NS", "SBILIFE.NS", "HDFCLIFE.NS", "BAJAJHLDNG.NS", "M&M.NS"
+            ]
+            return nifty50_stocks
+            
+        except Exception as e:
+            print(f"Could not fetch NIFTY 50 list: {str(e)}")
+            # Return a default list of major Indian stocks
+            return [
+                "RELIANCE.NS", "TCS.NS", "HDFCBANK.NS", "INFY.NS", "HINDUNILVR.NS",
+                "ICICIBANK.NS", "KOTAKBANK.NS", "ITC.NS", "SBIN.NS", "BHARTIARTL.NS"
+            ]
+    
+    def get_indian_indices(self) -> Dict[str, List[str]]:
+        """
+        Get various Indian stock indices
+        
+        Returns:
+            Dictionary with index names and their constituent stocks
+        """
+        try:
+            indices = {
+                "NIFTY 50": self.get_nifty50_list(),
+                "NIFTY BANK": [
+                    "HDFCBANK.NS", "ICICIBANK.NS", "KOTAKBANK.NS", "AXISBANK.NS", "SBIN.NS",
+                    "INDUSINDBK.NS", "FEDERALBNK.NS", "BANDHANBNK.NS", "IDFCFIRSTB.NS", "PNB.NS"
+                ],
+                "NIFTY IT": [
+                    "TCS.NS", "INFY.NS", "WIPRO.NS", "TECHM.NS", "HCLTECH.NS",
+                    "LTTS.NS", "MINDTREE.NS", "MPHASIS.NS", "PERSISTENT.NS", "COFORGE.NS"
+                ],
+                "NIFTY AUTO": [
+                    "MARUTI.NS", "TATAMOTORS.NS", "EICHERMOT.NS", "HEROMOTOCO.NS", "M&M.NS",
+                    "BAJAJ-AUTO.NS", "ASHOKLEY.NS", "TVSMOTOR.NS", "BOSCHLTD.NS", "EXIDEIND.NS"
+                ],
+                "NIFTY Pharma": [
+                    "SUNPHARMA.NS", "DRREDDY.NS", "CIPLA.NS", "DIVISLAB.NS", "BIOCON.NS",
+                    "AUROPHARMA.NS", "LUPIN.NS", "CADILAHC.NS", "GLENMARK.NS", "TORNTPHARM.NS"
+                ]
+            }
+            return indices
+            
+        except Exception as e:
+            print(f"Could not fetch Indian indices: {str(e)}")
+            return {"NIFTY 50": self.get_nifty50_list()}
+    
+    def get_all_indian_stocks(self) -> List[str]:
+        """
+        Get comprehensive list of major Indian stocks
+        
+        Returns:
+            List of major Indian stock symbols
+        """
+        try:
+            indices = self.get_indian_indices()
+            all_stocks = []
+            
+            # Combine all stocks from different indices
+            for index_name, stocks in indices.items():
+                all_stocks.extend(stocks)
+            
+            # Remove duplicates while preserving order
+            seen = set()
+            unique_stocks = []
+            for stock in all_stocks:
+                if stock not in seen:
+                    seen.add(stock)
+                    unique_stocks.append(stock)
+            
+            return unique_stocks
+            
+        except Exception as e:
+            print(f"Could not fetch all Indian stocks: {str(e)}")
+            return self.get_nifty50_list()
+
     def validate_symbol(self, symbol: str) -> bool:
         """
         Validate if a stock symbol exists and has data

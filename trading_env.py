@@ -45,8 +45,8 @@ class TradingEnvironment:
         # Action space: 3 discrete actions
         self.n_actions = 3
         
-        # Observation space: 4 features
-        self.n_features = 4
+        # Observation space: 8 features (enhanced)
+        self.n_features = 8
         
         self.reset()
     
@@ -60,6 +60,7 @@ class TradingEnvironment:
         self.shares_owned = 0
         self.portfolio_value = self.initial_balance
         self.max_portfolio_value = self.initial_balance
+        self.avg_buy_price = 0.0
         
         return self._get_observation(), self._get_info()
     
@@ -94,13 +95,25 @@ class TradingEnvironment:
     def _execute_action(self, action: int, current_price: float) -> float:
         """Execute the trading action and return reward"""
         reward = 0.0
+        previous_portfolio_value = self.portfolio_value
         
         if action == 0:  # SELL
             if self.shares_owned > 0:
-                sale_amount = self.shares_owned * current_price * (1 - self.transaction_cost)
+                # Calculate profit/loss from selling
+                shares_to_sell = self.shares_owned
+                sale_amount = shares_to_sell * current_price * (1 - self.transaction_cost)
                 self.balance += sale_amount
+                
+                # Calculate reward based on profit/loss
+                if hasattr(self, 'avg_buy_price') and self.avg_buy_price > 0:
+                    profit_per_share = current_price - self.avg_buy_price
+                    profit_reward = (profit_per_share / self.avg_buy_price) * shares_to_sell
+                    reward = profit_reward * 0.1  # Scale down for stability
+                else:
+                    reward = 0.01  # Small reward for successful transaction
+                
                 self.shares_owned = 0
-                reward = 0.01
+                self.avg_buy_price = 0
         
         elif action == 2:  # BUY
             if self.balance > current_price:
@@ -109,13 +122,39 @@ class TradingEnvironment:
                     cost = max_shares * current_price * (1 + self.transaction_cost)
                     if cost <= self.balance:
                         self.balance -= cost
+                        
+                        # Update average buy price
+                        if self.shares_owned > 0:
+                            total_cost = (self.shares_owned * self.avg_buy_price) + cost
+                            self.avg_buy_price = total_cost / (self.shares_owned + max_shares)
+                        else:
+                            self.avg_buy_price = current_price * (1 + self.transaction_cost)
+                        
                         self.shares_owned += max_shares
-                        reward = 0.01
+                        reward = 0.01  # Small reward for successful transaction
+        
+        # Add momentum-based reward
+        if self.current_step > 0:
+            price_change = (current_price - self.prices[self.current_step - 1]) / self.prices[self.current_step - 1]
+            
+            # Reward for correct directional trades
+            if action == 2 and price_change > 0.01:  # BUY when price is rising
+                reward += 0.05
+            elif action == 0 and price_change < -0.01:  # SELL when price is falling
+                reward += 0.05
+            elif action == 1:  # HOLD
+                # Small penalty for holding to encourage trading
+                reward -= 0.001
+        
+        # Portfolio value change reward
+        current_portfolio_value = self.balance + (self.shares_owned * current_price)
+        portfolio_change = (current_portfolio_value - previous_portfolio_value) / previous_portfolio_value
+        reward += portfolio_change * 0.1  # Scale portfolio change
         
         return reward
     
     def _get_observation(self) -> np.ndarray:
-        """Get current observation state"""
+        """Get current observation state with enhanced features"""
         if self.current_step >= len(self.price_changes):
             price_change = 0.0
         else:
@@ -136,11 +175,50 @@ class TradingEnvironment:
         # Normalize portfolio value
         portfolio_value_norm = self.portfolio_value / self.initial_balance
         
+        # Calculate additional technical features
+        current_price = self.prices[min(self.current_step, len(self.prices) - 1)]
+        
+        # 1. Price momentum (5-day average)
+        if self.current_step >= 5:
+            recent_prices = self.prices[max(0, self.current_step-5):self.current_step+1]
+            price_momentum = (current_price - recent_prices[0]) / recent_prices[0]
+        else:
+            price_momentum = 0.0
+        
+        # 2. Volatility (recent price changes)
+        if self.current_step >= 3:
+            recent_changes = self.price_changes[max(0, self.current_step-3):self.current_step+1]
+            volatility = np.std(recent_changes) if len(recent_changes) > 1 else 0.0
+        else:
+            volatility = 0.0
+        
+        # 3. Relative position to recent high/low
+        if self.current_step >= 10:
+            recent_prices = self.prices[max(0, self.current_step-10):self.current_step+1]
+            recent_high = np.max(recent_prices)
+            recent_low = np.min(recent_prices)
+            if recent_high != recent_low:
+                price_position = (current_price - recent_low) / (recent_high - recent_low)
+            else:
+                price_position = 0.5
+        else:
+            price_position = 0.5
+        
+        # 4. Profit/Loss ratio if holding shares
+        if self.shares_owned > 0 and hasattr(self, 'avg_buy_price') and self.avg_buy_price > 0:
+            profit_ratio = (current_price - self.avg_buy_price) / self.avg_buy_price
+        else:
+            profit_ratio = 0.0
+        
         observation = np.array([
-            np.clip(price_change, -1.0, 1.0),
-            np.clip(sentiment, -1.0, 1.0),
-            np.clip(position, -1.0, 1.0),
-            np.clip(portfolio_value_norm, 0.0, 10.0)
+            np.clip(price_change, -1.0, 1.0),           # Current price change
+            np.clip(sentiment, -1.0, 1.0),             # News sentiment
+            np.clip(position, -1.0, 1.0),              # Current position
+            np.clip(portfolio_value_norm, 0.0, 10.0),  # Portfolio value
+            np.clip(price_momentum, -1.0, 1.0),        # Price momentum
+            np.clip(volatility, 0.0, 1.0),             # Volatility
+            np.clip(price_position, 0.0, 1.0),         # Price position in range
+            np.clip(profit_ratio, -1.0, 1.0)           # Profit/loss ratio
         ], dtype=np.float32)
         
         return observation
